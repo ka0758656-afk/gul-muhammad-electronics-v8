@@ -230,6 +230,11 @@ function editTx(id){
   <label>Total</label><input id="edTotal" type="number" readonly value="${Number(x.total||0)}">
   <h4>Payment / Account Allocation</h4><div id="edPays"></div><button type="button" class="btn" id="edAddPay">+ Add Payment Row</button>`;
   window._editingTxId=id;window._editingTxPays=JSON.parse(JSON.stringify(x.pays||[]));
+ } else if(x.type==='production'){
+  html+=`<label>Finished Item / تیار آئٹم</label><select id="edProdName"><option value="">Select Finished Item</option>${d.products.map(p=>`<option value="${esc(p)}" ${p===x.name?'selected':''}>${esc(p)}</option>`).join('')}</select>
+  <div class="row"><div><label>Production Quantity (Pieces)</label><input id="edProdQty" type="number" min="1" step="1" value="${Number(x.qty||0)}"></div><div><label>Godam / Location</label><select id="edProdGodam">${[...new Set([...GODAMS,x.godam].filter(Boolean))].map(g=>`<option value="${esc(g)}" ${g===x.godam?'selected':''}>${esc(g)}</option>`).join('')}</select></div></div>
+  <label>Description / کام کی تفصیل</label><input id="edProdDescription" value="${esc(x.description||'')}">
+  <h4>Raw Items / استعمال ہونے والا سامان</h4><div id="edProdRecipe"></div><button type="button" class="btn" id="edProdAddRaw">+ Add Raw Item</button><div class="card" id="edProdPreview"></div>`;
  } else if(x.type==='stockMove'){
   html+=`<label>Stock Direction</label><select id="edDir"><option value="in" ${x.dir==='in'?'selected':''}>Stock IN</option><option value="out" ${x.dir==='out'?'selected':''}>Stock OUT</option></select>
   <label>Warehouse / Godam</label><select id="edGodam">${[...new Set([...GODAMS,x.godam].filter(Boolean))].map(g=>`<option value="${esc(g)}" ${g===x.godam?'selected':''}>${esc(g)}</option>`).join('')}</select>
@@ -244,8 +249,12 @@ function editTx(id){
   html+=`<label>Description / Note</label><input id="edDesc" value="${esc(x.desc||x.description||x.note||'')}"><label>Amount</label><input id="edAmount" type="number" value="${x.amount||0}">`;
  }
  html+=`<button class="btn primary" data-saveedit="${id}">Save Changes</button>`;$('modalContent').innerHTML=html;$('modal').classList.add('show');
+ if(x.type==='production'){renderEditProductionRows(x);$('edProdAddRaw').onclick=()=>addEditProductionRow();['edProdQty','edProdName'].forEach(id=>$(id).addEventListener('input',updateEditProductionPreview));}
  if(['sale','purchase','saleReturn','purchaseReturn'].includes(x.type)){renderEditPayRows();$('edQty').oninput=updateEditTotal;$('edRate').oninput=updateEditTotal;$('edAddPay').onclick=()=>{window._editingTxPays=[...document.querySelectorAll('[data-edpay-account]')].map(el=>({account:el.value,amount:+document.querySelector(`[data-edpay-amount="${el.dataset.edpayAccount}"]`).value||0}));window._editingTxPays.push({account:'Cash',amount:0});renderEditPayRows()};}
 }
+function renderEditProductionRows(x){const box=$('edProdRecipe');if(!box)return;box.innerHTML='';const rows=(x.items&&x.items.length)?x.items:[{name:'',qty:0,rate:0}];rows.forEach(i=>addEditProductionRow(i));updateEditProductionPreview()}
+function addEditProductionRow(item={name:'',qty:0,rate:0}){const box=$('edProdRecipe');if(!box)return;const row=document.createElement('div');row.className='row card edProdRawRow';row.innerHTML=`<div style="flex:2;min-width:150px"><label>Raw Item</label><select class="edRawName"><option value="">Select Raw Item</option>${d.products.map(p=>`<option value="${esc(p)}" ${p===item.name?'selected':''}>${esc(p)}</option>`).join('')}</select></div><div><label>Qty per 1 Piece</label><input class="edRawQty" type="number" min="0.01" step="0.01" value="${Number(item.qty||0)}"></div><div><label>Rate (Optional)</label><input class="edRawRate" type="number" min="0" step="0.01" value="${Number(item.rate||0)}"></div><button type="button" class="btn danger edRawRemove">Remove</button>`;box.appendChild(row);row.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',updateEditProductionPreview));row.querySelector('.edRawRemove').onclick=()=>{row.remove();updateEditProductionPreview()}}
+function updateEditProductionPreview(){const box=$('edProdPreview');if(!box)return;const q=+$('edProdQty')?.value||0;const rows=[...document.querySelectorAll('.edProdRawRow')].map(r=>({name:r.querySelector('.edRawName').value,qty:+r.querySelector('.edRawQty').value||0}));box.innerHTML='<b>Finished Item:</b> '+esc($('edProdName')?.value||'—')+' × '+money(q)+' pcs<div><b>Raw Stock OUT:</b> '+(rows.filter(r=>r.name&&r.qty>0).map(r=>esc(r.name)+' '+money(r.qty*q)).join(' • ')||'Raw items select کریں')+'</div>'}
 function renderEditPayRows(){const box=$('edPays');if(!box)return;box.innerHTML=(window._editingTxPays||[]).map((p,i)=>`<div class="row card"><div><label>Account</label><select data-edpay-account="${i}">${[...ACCOUNTS,'Customer Khata','Supplier Khata'].map(a=>`<option ${a===p.account?'selected':''}>${esc(a)}</option>`).join('')}</select></div><div><label>Amount</label><input data-edpay-amount="${i}" type="number" min="0" step="0.01" value="${Number(p.amount||0)}"></div><button type="button" class="btn danger" data-edpay-remove="${i}">Remove</button></div>`).join('')||'<div class="muted">No payment allocation</div>'}
 function updateEditTotal(){if($('edTotal'))$('edTotal').value=((+$('edQty').value||0)*(+$('edRate').value||0)).toFixed(2)}
 function saveEdit(id){
@@ -256,6 +265,18 @@ function saveEdit(id){
   x.description=$('edDesc').value.trim();x.godam=$('edGodam').value;x.product=$('edProduct').value.trim();if(!requireExistingProduct(x.product))return;
   x.qty=+$('edQty').value||0;x.rate=+$('edRate').value||0;x.total=x.qty*x.rate;
   x.pays=[...document.querySelectorAll('[data-edpay-account]')].map(el=>({account:el.value,amount:+document.querySelector(`[data-edpay-amount="${el.dataset.edpayAccount}"]`).value||0})).filter(p=>p.amount>0);
+ } else if(x.type==='production'){
+  const name=$('edProdName').value,qty=+$('edProdQty').value||0,godam=$('edProdGodam').value;
+  if(!name||qty<=0||!godam){alert('Finished item, quantity and godam select کریں۔');return}
+  if(!requireExistingProduct(name))return;
+  const rawRows=[...document.querySelectorAll('.edProdRawRow')].map(r=>({name:r.querySelector('.edRawName').value,qty:+r.querySelector('.edRawQty').value||0,rate:+r.querySelector('.edRawRate').value||0})).filter(i=>i.name&&i.qty>0);
+  if(!rawRows.length){alert('کم از کم ایک Raw Item اور اس کی مقدار شامل کریں۔');return}
+  for(const item of rawRows){const exact=requireExistingProduct(item.name);if(!exact)return;item.name=exact}
+  const combined=[];rawRows.forEach(i=>{const old=combined.find(z=>z.name===i.name);if(old){old.qty+=i.qty;old.rate=old.rate||i.rate}else combined.push({...i})});
+  const allTx=d.tx;d.tx=allTx.filter(t=>t.id!==id);const stockBefore=compute().stock;d.tx=allTx;
+  const shortages=combined.map(i=>({name:i.name,need:i.qty*qty,have:+(stockBefore[godam+'||'+i.name]||0)})).filter(i=>i.need>i.have);
+  if(shortages.length){const msg='کچھ Raw Items کا Stock کم ہے:\\n'+shortages.map(i=>i.name+': موجود '+i.have+'، ضرورت '+i.need).join('\\n')+'\\nکیا پھر بھی Production محفوظ کرنا ہے؟';if(!confirm(msg))return}
+  x.name=name;x.qty=qty;x.godam=godam;x.items=combined;x.description=$('edProdDescription').value.trim()||('Production: '+name);
  } else if(x.type==='stockMove'){
   const product=$('edProduct').value.trim();if(!product){alert('Product select کریں');return}if(!requireExistingProduct(product))return;
   const qty=+$('edQty').value||0;if(qty<=0){alert('Quantity zero سے زیادہ ہونی چاہیے');return}
